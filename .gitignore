@@ -6,3 +6,5 @@
 !transcribe.py
 !config.example.toml
 !run.bat
+!tests/
+!tests/test_transcribe.py
