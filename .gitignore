@@ -9,3 +9,5 @@
 !tests/
 !tests/test_transcribe.py
 !README.md
+!docs/
+!docs/analysis-guide.md
