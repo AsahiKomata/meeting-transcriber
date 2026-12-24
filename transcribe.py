@@ -2,6 +2,8 @@
 
 使い方:
     python transcribe.py 録音.m4a              全体
+
+用語や出力先などの設定は config.toml から読む（config.example.toml をコピーして作る）。
 """
 import argparse
 import json
@@ -12,6 +14,14 @@ import time
 from pathlib import Path
 
 SR = 16000
+ROOT = Path(__file__).resolve().parent
+DEFAULTS = {
+    "terms": [],
+    "output_dir": "",
+    "model": "large-v3",
+    "language": "ja",
+    "device": "cuda",
+}
 
 
 def add_cuda_dlls():
@@ -27,6 +37,31 @@ def add_cuda_dlls():
 def hms(sec):
     sec = int(sec)
     return f"{sec // 3600}:{sec % 3600 // 60:02d}:{sec % 60:02d}"
+
+
+def load_config(path, required):
+    """設定を読む。ファイルがなければ既定値を使う（--config で指定したときはエラー）"""
+    if not path.is_file():
+        if required:
+            sys.exit(f"設定ファイルが見つかりません: {path}")
+        return dict(DEFAULTS)
+    if sys.version_info >= (3, 11):
+        import tomllib
+    else:
+        import tomli as tomllib
+    try:
+        loaded = tomllib.loads(path.read_text(encoding="utf-8-sig"))
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError) as e:
+        sys.exit(f"設定ファイルを読めません: {path}\n{e}")
+    unknown = set(loaded) - set(DEFAULTS)
+    if unknown:
+        sys.exit(f"設定ファイルに知らない項目があります: {', '.join(sorted(unknown))}")
+    for key, value in loaded.items():
+        if not isinstance(value, type(DEFAULTS[key])):
+            sys.exit(f"設定ファイルの {key} の形式が違います（config.example.toml を参照）")
+    if not all(isinstance(t, str) for t in loaded.get("terms", [])):
+        sys.exit("設定ファイルの terms には文字列だけを書いてください")
+    return {**DEFAULTS, **loaded}
 
 
 def load_audio(path):
@@ -68,6 +103,7 @@ def load_audio(path):
 def parse_args():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("audio", type=Path, help="録音ファイル（m4a, mp3, wav など）")
+    p.add_argument("--config", type=Path, help="設定ファイル（既定: このフォルダの config.toml）")
     return p.parse_args()
 
 
@@ -75,6 +111,10 @@ def main():
     args = parse_args()
     if not args.audio.is_file():
         sys.exit(f"録音が見つかりません: {args.audio}")
+
+    config_path = args.config or ROOT / "config.toml"
+    cfg = load_config(config_path, required=args.config is not None)
+    print(f"設定: {config_path if config_path.is_file() else '既定値'} / 用語 {len(cfg['terms'])}語", flush=True)
 
     add_cuda_dlls()
     from faster_whisper import WhisperModel
@@ -85,9 +125,10 @@ def main():
     clips = [(0, total)]
 
     print("モデルを準備中（初回はダウンロードに時間がかかります）...", flush=True)
-    model = WhisperModel("large-v3", device="cuda", compute_type="float16")
+    model = WhisperModel(cfg["model"], device=cfg["device"],
+                         compute_type="float16" if cfg["device"] == "cuda" else "int8")
 
-    out_dir = args.audio.resolve().parent / "transcript"
+    out_dir = Path(cfg["output_dir"]) if cfg["output_dir"] else args.audio.resolve().parent / "transcript"
     out_dir.mkdir(parents=True, exist_ok=True)
     stem = args.audio.stem
     out_txt, out_jsonl = out_dir / f"{stem}.txt", out_dir / f"{stem}.jsonl"
@@ -99,8 +140,9 @@ def main():
             ft.write(f"===== {hms(a)} - {hms(b)} =====\n")
             segments, _ = model.transcribe(
                 audio[int(a * SR):int(b * SR)],
-                language="ja",
+                language=cfg["language"],
                 beam_size=5,
+                hotwords=" ".join(cfg["terms"]) or None,
                 condition_on_previous_text=False,       # 同じ文の繰り返しを防ぐ
                 word_timestamps=True,
                 hallucination_silence_threshold=2.0,

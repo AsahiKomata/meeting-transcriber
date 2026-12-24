@@ -4,3 +4,4 @@
 !.gitattributes
 !requirements.txt
 !transcribe.py
+!config.example.toml

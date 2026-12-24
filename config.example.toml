@@ -1,0 +1,15 @@
+# config.toml にコピーして使う（config.toml はgitに入らない）
+
+# 誤変換されやすい専門用語や人名。30語程度まで。増やしすぎると関係ない箇所に出やすくなる
+terms = [
+    "キャリブレーション",
+    "プロトタイプ",
+]
+
+# 出力先。空なら、録音と同じ場所の transcript フォルダ
+# Windowsのパスは 'D:\meetings\out' のように ' で囲む
+output_dir = ''
+
+model = "large-v3"
+language = "ja"
+device = "cuda"     # GPUがなければ "cpu"（かなり遅い）
