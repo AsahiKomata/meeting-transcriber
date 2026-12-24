@@ -2,6 +2,7 @@
 
 使い方:
     python transcribe.py 録音.m4a              全体
+    python transcribe.py 録音.m4a --trial      3か所を5分ずつ試す
 
 用語や出力先などの設定は config.toml から読む（config.example.toml をコピーして作る）。
 """
@@ -100,9 +101,17 @@ def load_audio(path):
     return np.concatenate(parts).astype(np.float32)
 
 
+def trial_clips(total, length=300):
+    """前半・中盤・後半から length 秒ずつ。短い録音は全体を使う"""
+    if total <= length * 3:
+        return [(0, total)]
+    return [(total * r - length / 2, total * r + length / 2) for r in (0.15, 0.5, 0.85)]
+
+
 def parse_args():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("audio", type=Path, help="録音ファイル（m4a, mp3, wav など）")
+    p.add_argument("--trial", action="store_true", help="3か所を5分ずつだけ処理する")
     p.add_argument("--config", type=Path, help="設定ファイル（既定: このフォルダの config.toml）")
     return p.parse_args()
 
@@ -122,7 +131,7 @@ def main():
     print("音声を読み込み中...", flush=True)
     audio = load_audio(args.audio)
     total = len(audio) / SR
-    clips = [(0, total)]
+    clips = trial_clips(total) if args.trial else [(0, total)]
 
     print("モデルを準備中（初回はダウンロードに時間がかかります）...", flush=True)
     model = WhisperModel(cfg["model"], device=cfg["device"],
@@ -130,7 +139,7 @@ def main():
 
     out_dir = Path(cfg["output_dir"]) if cfg["output_dir"] else args.audio.resolve().parent / "transcript"
     out_dir.mkdir(parents=True, exist_ok=True)
-    stem = args.audio.stem
+    stem = args.audio.stem + ("_trial" if args.trial else "")
     out_txt, out_jsonl = out_dir / f"{stem}.txt", out_dir / f"{stem}.jsonl"
 
     start, count = time.time(), 0
